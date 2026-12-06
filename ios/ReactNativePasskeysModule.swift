@@ -5,10 +5,15 @@ import LocalAuthentication
 struct PasskeyContext {
     let passkeyDelegate: PasskeyDelegate
     let promise: Promise
+    var isCreate = false
 }
 
 final public class ReactNativePasskeysModule: Module, PasskeyResultHandler {
     private var passkeyContext: PasskeyContext?
+    // The platform's own error behind the last failed create. The rejection keeps the library's
+    // exception for its code; this keeps what that mapping drops (domain, the provider's text,
+    // the underlying errors) for the JS side to attach.
+    private var lastCreateFailure: [String: Any]?
 
     public func definition() -> ModuleDefinition {
         Name("ReactNativePasskeys")
@@ -23,6 +28,10 @@ final public class ReactNativePasskeysModule: Module, PasskeyResultHandler {
 
         Function("isAutoFillAvailable") { () -> Bool in
             return false
+        }
+
+        Function("lastCreateFailure") { () -> [String: Any]? in
+            return lastCreateFailure
         }
 
         // Only Android can prepare a get ahead of the tap
@@ -66,6 +75,7 @@ final public class ReactNativePasskeysModule: Module, PasskeyResultHandler {
 
         AsyncFunction("create") {
             (request: PublicKeyCredentialCreationOptions, promise: Promise) throws in
+            lastCreateFailure = nil
             do {
                 // - all the throws are already in the helper `isAvailable` so we don't need to do anything
                 // ? this seems like a code smell ... what is the best way to do this
@@ -75,7 +85,8 @@ final public class ReactNativePasskeysModule: Module, PasskeyResultHandler {
             }
 
             let passkeyDelegate = PasskeyDelegate(handler: self)
-            let context = PasskeyContext(passkeyDelegate: passkeyDelegate, promise: promise)
+            let context = PasskeyContext(
+                passkeyDelegate: passkeyDelegate, promise: promise, isCreate: true)
 
             guard let challengeData: Data = Data(base64URLEncoded: request.challenge) else {
                 throw InvalidChallengeException()
@@ -151,6 +162,12 @@ final public class ReactNativePasskeysModule: Module, PasskeyResultHandler {
                 return false
             }
             passkeyContext = nil
+            if stale.isCreate {
+                lastCreateFailure = [
+                    "platform": "ios", "cancelled": true, "domain": "ReactNativePasskeys",
+                    "code": 0, "message": "Pending passkey request cancelled", "underlying": [],
+                ]
+            }
             stale.promise.reject(UserCancelledException(
                 name: "UserCancelledException",
                 description: "Pending passkey request cancelled"))
@@ -194,11 +211,15 @@ final public class ReactNativePasskeysModule: Module, PasskeyResultHandler {
     }
 
     internal func onFailure(_ error: Error) {
-        guard let promise = passkeyContext?.promise else {
+        guard let context = passkeyContext else {
             log.error("Passkey context has been lost")
             return
         }
+        let promise = context.promise
         passkeyContext = nil
+        if context.isCreate {
+            lastCreateFailure = nativeCreateFailure(error)
+        }
         promise.reject(
             handleASAuthorizationError(
                 errorCode: (error as NSError).code,
@@ -485,6 +506,47 @@ private func preparePlatformAssertionRequest(
     }
 
     return platformKeyAssertionRequest
+}
+
+private func nativeErrorLink(_ error: NSError) -> [String: Any] {
+    var link: [String: Any] = [
+        "domain": error.domain, "code": error.code, "message": error.localizedDescription,
+    ]
+    if let failureReason = error.localizedFailureReason {
+        link["failureReason"] = failureReason
+    }
+    return link
+}
+
+// The platform's error as JS reads it (NativeCreateFailure in creation-details.ts).
+func nativeCreateFailure(_ error: Error) -> [String: Any] {
+    let outer = error as NSError
+    var underlying: [NSError] = []
+    var next = outer.userInfo[NSUnderlyingErrorKey] as? NSError
+    // Bounded, since nothing stops an error from listing itself
+    while let link = next, underlying.count < 4 {
+        underlying.append(link)
+        next = link.userInfo[NSUnderlyingErrorKey] as? NSError
+    }
+
+    var failure = nativeErrorLink(outer)
+    failure["platform"] = "ios"
+    failure["cancelled"] = isUserCancel(outer, underlying: underlying)
+    failure["underlying"] = underlying.map(nativeErrorLink)
+    return failure
+}
+
+// Apple's cancel is also what a provider's failure can surface as, so it counts as the user's
+// only when nothing else sits underneath it, or only a provider's own userCanceled does.
+private func isUserCancel(_ error: NSError, underlying: [NSError]) -> Bool {
+    guard error.domain == ASAuthorizationErrorDomain,
+        error.code == ASAuthorizationError.Code.canceled.rawValue
+    else {
+        return false
+    }
+    return underlying.allSatisfy {
+        $0.domain == ASExtensionErrorDomain && $0.code == ASExtensionError.Code.userCanceled.rawValue
+    }
 }
 
 func handleASAuthorizationError(errorCode: Int, localizedDescription: String = "") -> Exception {

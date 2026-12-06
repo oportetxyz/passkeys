@@ -1,5 +1,6 @@
 import { requireNativeModule } from "expo-modules-core";
 
+import { aaguidOf, prfSupportOf, withNativeFailure } from "./creation-details";
 import { NotSupportedError } from "./errors";
 
 import type {
@@ -17,9 +18,19 @@ export default {
 	async create(request: PublicKeyCredentialCreationOptionsJSON): Promise<CreationResponse | null> {
 		if (!this.isSupported()) throw new NotSupportedError();
 
-		const credential = await passkeys.create(request);
+		let credential;
+
+		try {
+			credential = await passkeys.create(request);
+		} catch (error) {
+			// The rejection keeps its code and message; the platform's own error rides along
+			throw withNativeFailure(error, passkeys.lastCreateFailure?.() ?? null);
+		}
+
 		return {
 			...credential,
+			aaguid: aaguidOf(credential.response?.attestationObject),
+			prfSupported: prfSupportOf(credential.clientExtensionResults),
 			response: {
 				...credential.response,
 				getPublicKey() {
