@@ -13,6 +13,9 @@ import type {
 	SignalCurrentUserDetailsOptions,
 } from "./ReactNativePasskeys.types";
 
+export { nativeFailureOf } from "./creation-details";
+export type { NativeCreateFailure, NativeErrorLink } from "./creation-details";
+
 export function isSupported(): boolean {
 	return ReactNativePasskeysModule.isSupported();
 }
@@ -35,6 +38,7 @@ export async function create(
 		};
 	} & Pick<CredentialCreationOptions, "signal">,
 ): Promise<CreationResponse | null> {
+	// A failure carries the platform's own error: read it with `nativeFailureOf(error)`
 	return await ReactNativePasskeysModule.create(request);
 }
 

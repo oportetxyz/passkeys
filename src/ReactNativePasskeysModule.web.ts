@@ -1,3 +1,4 @@
+import { aaguidOf } from "./creation-details";
 import { NotSupportedError } from "./errors";
 import { base64URLStringToBuffer, bufferToBase64URLString } from "./utils/base64";
 import { normalizePRFInputs } from "./utils/prf";
@@ -70,12 +71,16 @@ export default {
 
 		if (!credential) return null;
 
+		const attestationObject = bufferToBase64URLString(credential.response.attestationObject);
+
 		return {
 			id: credential.id,
 			rawId: credential.id,
+			aaguid: aaguidOf(attestationObject),
+			prfSupported: prf?.enabled ?? (prf?.results ? true : null),
 			response: {
 				clientDataJSON: bufferToBase64URLString(credential.response.clientDataJSON),
-				attestationObject: bufferToBase64URLString(credential.response.attestationObject),
+				attestationObject,
 				getPublicKey() {
 					// Note: The standard web API returns ArrayBuffer | null, but we convert to Base64URLString
 					// for cross-platform consistency with iOS/Android implementations

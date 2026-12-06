@@ -62,6 +62,12 @@ class ReactNativePasskeysModule : Module() {
     @Volatile
     private var preparedGet: PreparedGet? = null
 
+    // The platform's own exception behind the last failed create. The rejection keeps its old
+    // message for callers that match on it; this keeps the type and the provider's text for the
+    // JS side to attach (NativeCreateFailure in creation-details.ts).
+    @Volatile
+    private var lastCreateFailure: Map<String, Any?>? = null
+
     override fun definition() = ModuleDefinition {
         Name("ReactNativePasskeys")
 
@@ -75,12 +81,16 @@ class ReactNativePasskeysModule : Module() {
             false
         }
 
+        Function("lastCreateFailure") {
+            lastCreateFailure
+        }
+
         AsyncFunction("create") { request: PublicKeyCredentialCreationOptions, promise: Promise ->
             val credentialManager =
                 CredentialManager.create(appContext.reactContext?.applicationContext!!)
             val json = Gson().toJson(request)
             val createPublicKeyCredentialRequest = CreatePublicKeyCredentialRequest(json)
-
+            lastCreateFailure = null
 
             mainScope.launch {
                 try {
@@ -93,6 +103,7 @@ class ReactNativePasskeysModule : Module() {
                         Gson().fromJson(response, RegistrationResponseJSON::class.java)
                     promise.resolve(createCredentialResponse)
                 } catch (e: CreateCredentialException) {
+                    lastCreateFailure = nativeCreateFailure(e)
                     promise.reject("Passkey Create", getRegistrationException(e), e)
                 }
             }
@@ -193,6 +204,16 @@ class ReactNativePasskeysModule : Module() {
             }
         }
     }
+
+    private fun nativeCreateFailure(e: CreateCredentialException): Map<String, Any?> =
+        mapOf(
+            "platform" to "android",
+            "cancelled" to (e is CreateCredentialCancellationException),
+            "type" to e.type,
+            "className" to e.javaClass.name,
+            "message" to e.errorMessage?.toString(),
+            "domError" to (e as? CreatePublicKeyCredentialDomException)?.domError?.type,
+        )
 
     private fun getRegistrationException(e: CreateCredentialException) =
         when (e) {
