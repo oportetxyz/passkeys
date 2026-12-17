@@ -4,7 +4,10 @@ import { aaguidOf, prfSupportOf, withNativeFailure } from "./creation-details";
 import { NotSupportedError } from "./errors";
 
 import type {
+	AuthenticationResponseJSON,
+	GetOptions,
 	PublicKeyCredentialCreationOptionsJSON,
+	PublicKeyCredentialRequestOptionsJSON,
 	CreationResponse,
 } from "./ReactNativePasskeys.types";
 
@@ -38,5 +41,17 @@ export default {
 				},
 			},
 		};
+	},
+
+	async get(
+		request: PublicKeyCredentialRequestOptionsJSON,
+		options: GetOptions | null,
+	): Promise<AuthenticationResponseJSON | null> {
+		try {
+			return await passkeys.get(request, options);
+		} catch (error) {
+			// As create: the rejection keeps its code and message, the platform's error rides along
+			throw withNativeFailure(error, passkeys.lastGetFailure?.() ?? null);
+		}
 	},
 };

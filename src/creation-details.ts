@@ -1,11 +1,11 @@
 import type { AuthenticationExtensionsClientOutputsJSON } from "./ReactNativePasskeys.types";
 
 /**
- * The native error behind a failed `create`, as the platform reported it. The promise still
- * rejects with the library's own error (same code and message as before), with this attached:
- * read it with `nativeFailureOf`.
+ * The native error behind a failed `create` or `get`, as the platform reported it. The promise
+ * still rejects with the library's own error (same code and message as before), with this
+ * attached: read it with `nativeFailureOf`.
  */
-export type NativeCreateFailure =
+export type NativeFailure =
 	| {
 			platform: "ios";
 			/**
@@ -25,15 +25,15 @@ export type NativeCreateFailure =
 	  }
 	| {
 			platform: "android";
-			/** CreateCredentialCancellationException */
+			/** CreateCredentialCancellationException or GetCredentialCancellationException */
 			cancelled: boolean;
-			/** CreateCredentialException.type */
+			/** CreateCredentialException.type or GetCredentialException.type */
 			type: string;
 			/** The exception's class name */
 			className: string;
-			/** CreateCredentialException.errorMessage */
+			/** The exception's errorMessage */
 			message: string | null;
-			/** DomError.type, for a CreatePublicKeyCredentialDomException */
+			/** DomError.type, for a Create or GetPublicKeyCredentialDomException */
 			domError: string | null;
 	  };
 
@@ -47,7 +47,7 @@ export interface NativeErrorLink {
 const NATIVE_FAILURE = "nativeFailure";
 
 /** Attaches the native failure to the rejection, keeping its code, message and class. */
-export function withNativeFailure(error: unknown, failure: NativeCreateFailure | null): unknown {
+export function withNativeFailure(error: unknown, failure: NativeFailure | null): unknown {
 	if (failure && typeof error === "object" && error !== null) {
 		Object.defineProperty(error, NATIVE_FAILURE, { value: failure, enumerable: true });
 	}
@@ -55,13 +55,13 @@ export function withNativeFailure(error: unknown, failure: NativeCreateFailure |
 	return error;
 }
 
-/** The native error behind a failed `create`, or null when it never reached the platform. */
-export function nativeFailureOf(error: unknown): NativeCreateFailure | null {
+/** The native error behind a failed `create` or `get`, or null when it never reached the platform. */
+export function nativeFailureOf(error: unknown): NativeFailure | null {
 	if (typeof error !== "object" || error === null) return null;
 
 	const failure = (error as Record<string, unknown>)[NATIVE_FAILURE];
 
-	return typeof failure === "object" && failure !== null ? (failure as NativeCreateFailure) : null;
+	return typeof failure === "object" && failure !== null ? (failure as NativeFailure) : null;
 }
 
 /**

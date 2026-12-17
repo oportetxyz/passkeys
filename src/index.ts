@@ -14,7 +14,7 @@ import type {
 } from "./ReactNativePasskeys.types";
 
 export { nativeFailureOf } from "./creation-details";
-export type { NativeCreateFailure, NativeErrorLink } from "./creation-details";
+export type { NativeFailure, NativeErrorLink } from "./creation-details";
 
 export function isSupported(): boolean {
 	return ReactNativePasskeysModule.isSupported();
@@ -65,6 +65,7 @@ export async function get(
 	request: GetRequest,
 	options?: GetOptions,
 ): Promise<AuthenticationResponseJSON | null> {
+	// A failure carries the platform's own error: read it with `nativeFailureOf(error)`
 	return await ReactNativePasskeysModule.get(request, options ?? null);
 }
 

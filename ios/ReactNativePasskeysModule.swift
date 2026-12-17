@@ -10,10 +10,11 @@ struct PasskeyContext {
 
 final public class ReactNativePasskeysModule: Module, PasskeyResultHandler {
     private var passkeyContext: PasskeyContext?
-    // The platform's own error behind the last failed create. The rejection keeps the library's
-    // exception for its code; this keeps what that mapping drops (domain, the provider's text,
-    // the underlying errors) for the JS side to attach.
+    // The platform's own error behind the last failed create and the last failed get. The
+    // rejection keeps the library's exception for its code; these keep what that mapping drops
+    // (domain, the provider's text, the underlying errors) for the JS side to attach.
     private var lastCreateFailure: [String: Any]?
+    private var lastGetFailure: [String: Any]?
 
     public func definition() -> ModuleDefinition {
         Name("ReactNativePasskeys")
@@ -34,6 +35,10 @@ final public class ReactNativePasskeysModule: Module, PasskeyResultHandler {
             return lastCreateFailure
         }
 
+        Function("lastGetFailure") { () -> [String: Any]? in
+            return lastGetFailure
+        }
+
         // Only Android can prepare a get ahead of the tap
         AsyncFunction("prepareGet") { (_: PublicKeyCredentialRequestOptions) -> Bool in
             return false
@@ -41,6 +46,7 @@ final public class ReactNativePasskeysModule: Module, PasskeyResultHandler {
 
         AsyncFunction("get") {
             (request: PublicKeyCredentialRequestOptions, options: GetOptions?, promise: Promise) throws in
+            lastGetFailure = nil
             do {
                 // - all the throws are already in the helper `isAvailable` so we don't need to do anything
                 // ? this seems like a code smell ... what is the best way to do this
@@ -162,12 +168,11 @@ final public class ReactNativePasskeysModule: Module, PasskeyResultHandler {
                 return false
             }
             passkeyContext = nil
-            if stale.isCreate {
-                lastCreateFailure = [
+            keepFailure(
+                [
                     "platform": "ios", "cancelled": true, "domain": "ReactNativePasskeys",
                     "code": 0, "message": "Pending passkey request cancelled", "underlying": [],
-                ]
-            }
+                ], isCreate: stale.isCreate)
             stale.promise.reject(UserCancelledException(
                 name: "UserCancelledException",
                 description: "Pending passkey request cancelled"))
@@ -190,6 +195,14 @@ final public class ReactNativePasskeysModule: Module, PasskeyResultHandler {
         }
 
         return true
+    }
+
+    private func keepFailure(_ failure: [String: Any], isCreate: Bool) {
+        if isCreate {
+            lastCreateFailure = failure
+        } else {
+            lastGetFailure = failure
+        }
     }
 
     internal func onSuccess(_ data: PublicKeyCredentialJSON) {
@@ -217,9 +230,7 @@ final public class ReactNativePasskeysModule: Module, PasskeyResultHandler {
         }
         let promise = context.promise
         passkeyContext = nil
-        if context.isCreate {
-            lastCreateFailure = nativeCreateFailure(error)
-        }
+        keepFailure(nativeFailure(error), isCreate: context.isCreate)
         promise.reject(
             handleASAuthorizationError(
                 errorCode: (error as NSError).code,
@@ -518,8 +529,8 @@ private func nativeErrorLink(_ error: NSError) -> [String: Any] {
     return link
 }
 
-// The platform's error as JS reads it (NativeCreateFailure in creation-details.ts).
-func nativeCreateFailure(_ error: Error) -> [String: Any] {
+// The platform's error as JS reads it (NativeFailure in creation-details.ts).
+func nativeFailure(_ error: Error) -> [String: Any] {
     let outer = error as NSError
     var underlying: [NSError] = []
     var next = outer.userInfo[NSUnderlyingErrorKey] as? NSError
