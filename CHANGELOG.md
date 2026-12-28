@@ -1,5 +1,12 @@
 # react-native-passkeys
 
+## 0.5.7
+
+### Patch Changes
+
+- 435fb90: Keep the platform's own error when `create` fails: `nativeFailureOf(error)` gives the iOS NSError (domain, code, localizedDescription, failure reason, underlying chain) or the Android Credential Manager exception (type, class, message, DOM error), with `cancelled` set only for a real user cancel. The rejection's code and message are unchanged. A successful `create` now also returns the provider's `aaguid` and `prfSupported`.
+- d11cb48: Keep the platform's own error when `get` fails too: `nativeFailureOf(error)` now also reads a failed `get`, with the same iOS NSError fields (domain, code, description, failure reason, underlying chain) and Android Credential Manager fields as a failed `create`. The rejection's code and message are unchanged. The exported type `NativeCreateFailure` is now `NativeFailure`.
+
 ## 0.5.6
 
 ### Patch Changes
