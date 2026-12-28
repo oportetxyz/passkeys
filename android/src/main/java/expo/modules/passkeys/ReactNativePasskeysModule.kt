@@ -62,6 +62,15 @@ class ReactNativePasskeysModule : Module() {
     @Volatile
     private var preparedGet: PreparedGet? = null
 
+    // The platform's own exception behind the last failed create and the last failed get. The
+    // rejection keeps its old message for callers that match on it; these keep the type and the
+    // provider's text for the JS side to attach (NativeFailure in creation-details.ts).
+    @Volatile
+    private var lastCreateFailure: Map<String, Any?>? = null
+
+    @Volatile
+    private var lastGetFailure: Map<String, Any?>? = null
+
     override fun definition() = ModuleDefinition {
         Name("ReactNativePasskeys")
 
@@ -75,12 +84,20 @@ class ReactNativePasskeysModule : Module() {
             false
         }
 
+        Function("lastCreateFailure") {
+            lastCreateFailure
+        }
+
+        Function("lastGetFailure") {
+            lastGetFailure
+        }
+
         AsyncFunction("create") { request: PublicKeyCredentialCreationOptions, promise: Promise ->
             val credentialManager =
                 CredentialManager.create(appContext.reactContext?.applicationContext!!)
             val json = Gson().toJson(request)
             val createPublicKeyCredentialRequest = CreatePublicKeyCredentialRequest(json)
-
+            lastCreateFailure = null
 
             mainScope.launch {
                 try {
@@ -93,6 +110,7 @@ class ReactNativePasskeysModule : Module() {
                         Gson().fromJson(response, RegistrationResponseJSON::class.java)
                     promise.resolve(createCredentialResponse)
                 } catch (e: CreateCredentialException) {
+                    lastCreateFailure = nativeFailure(e)
                     promise.reject("Passkey Create", getRegistrationException(e), e)
                 }
             }
@@ -143,6 +161,7 @@ class ReactNativePasskeysModule : Module() {
                 it.requestJson == json && it.isFresh(SystemClock.elapsedRealtime())
             }
             preparedGet = null
+            lastGetFailure = null
 
             mainScope.launch {
                 try {
@@ -161,6 +180,7 @@ class ReactNativePasskeysModule : Module() {
                         Gson().fromJson(response, AuthenticationResponseJSON::class.java)
                     promise.resolve(getCredentialResponse)
                 } catch (e: GetCredentialException) {
+                    lastGetFailure = nativeFailure(e)
                     promise.reject("Passkey Get", getAuthenticationException(e), e)
                 }
             }
@@ -193,6 +213,26 @@ class ReactNativePasskeysModule : Module() {
             }
         }
     }
+
+    private fun nativeFailure(e: CreateCredentialException): Map<String, Any?> =
+        mapOf(
+            "platform" to "android",
+            "cancelled" to (e is CreateCredentialCancellationException),
+            "type" to e.type,
+            "className" to e.javaClass.name,
+            "message" to e.errorMessage?.toString(),
+            "domError" to (e as? CreatePublicKeyCredentialDomException)?.domError?.type,
+        )
+
+    private fun nativeFailure(e: GetCredentialException): Map<String, Any?> =
+        mapOf(
+            "platform" to "android",
+            "cancelled" to (e is GetCredentialCancellationException),
+            "type" to e.type,
+            "className" to e.javaClass.name,
+            "message" to e.errorMessage?.toString(),
+            "domError" to (e as? GetPublicKeyCredentialDomException)?.domError?.type,
+        )
 
     private fun getRegistrationException(e: CreateCredentialException) =
         when (e) {

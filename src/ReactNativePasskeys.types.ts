@@ -250,6 +250,17 @@ export interface AuthenticationExtensionsPRFOutputsJSON {
  * to get the public key of the new credential since these are not available directly from the native side
  */
 export interface CreationResponse extends Omit<RegistrationResponseJSON, "response"> {
+	/**
+	 * The provider's AAGUID, read from the attestation object, as a lowercase UUID. Null when the
+	 * attestation carries none. Providers that attest with "none" may report all zeroes.
+	 */
+	aaguid: string | null;
+	/**
+	 * Whether the new passkey supports PRF, from the registration's PRF output (on iOS, 18 and
+	 * up, ASAuthorizationPublicKeyCredentialPRFRegistrationOutput.isSupported). Null when the
+	 * provider returned no PRF output.
+	 */
+	prfSupported: boolean | null;
 	response: RegistrationResponseJSON["response"] & {
 		/**
 		 * This operation returns a Base64URLString containing the DER SubjectPublicKeyInfo of the new credential, or null if this is not available.
